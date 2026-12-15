@@ -4,9 +4,8 @@ This is a browser extension designed to help with visual testing during WordPres
 
 ## How to download
 1. Download this repo as a zip.
-2. Extract the files anywhere you want them on your computer. Make sure the files are directly inside just one folder -- I named mine diff. Your file structure should look like this:
+2. Extract the files anywhere you want them on your computer. Make sure the files are directly inside just one folder. I named mine diff. The file structure should look like this:
 ```
-.
 └── diff/
     ├── background.js
     ├── manifest.json
@@ -21,13 +20,13 @@ This is a browser extension designed to help with visual testing during WordPres
 
 1. Go to chrome://extensions (or brave://extensions, edge://extensions, etc. as the case may be).
 2. Switch on Developer mode.
-3. Click Load unpacked, and select the /diff/ folder itself.
+3. Click Load unpacked, and select the diff/ folder itself.
 
 ## How to install on Firefox
 
 1. Go to about:debugging.
 2. Click on This Firefox.
-3. Click Load Temporary Add-on..., open the /diff/ folder, and select manifest.json.
+3. Click Load Temporary Add-on..., open the diff/ folder, and select manifest.json.
 
 Note: In Firefox, you will have to re-add this extension each time you start a new browser session.
 
