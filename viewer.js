@@ -1,3 +1,4 @@
+const api = typeof browser !== "undefined" ? browser : chrome;
 const THRESHOLD = 10;
 
 const summaryEl = document.getElementById("summary");
@@ -7,6 +8,46 @@ const gridEl = document.getElementById("grid");
 const beforeImg = document.getElementById("beforeImg");
 const afterImg = document.getElementById("afterImg");
 const diffCanvas = document.getElementById("diffCanvas");
+
+function callApi(fn, ...args) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    try {
+      const maybePromise = fn(...args, (result) => {
+        if (settled) return;
+        settled = true;
+        const err = api.runtime?.lastError;
+        if (err) {
+          reject(new Error(err.message));
+        } else {
+          resolve(result);
+        }
+      });
+
+      if (maybePromise && typeof maybePromise.then === "function") {
+        maybePromise.then(
+          (res) => {
+            if (!settled) {
+              settled = true;
+              resolve(res);
+            }
+          },
+          (err) => {
+            if (!settled) {
+              settled = true;
+              reject(err instanceof Error ? err : new Error(String(err)));
+            }
+          }
+        );
+      }
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  });
+}
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -59,8 +100,8 @@ async function renderHighlightedDiff(beforeDataUrl, afterDataUrl, threshold = TH
 
 async function init() {
   const [stateRes, shotsRes] = await Promise.all([
-    chrome.runtime.sendMessage({ type: "GET_STATE" }),
-    chrome.runtime.sendMessage({ type: "GET_SCREENSHOTS" })
+    callApi(api.runtime.sendMessage.bind(api.runtime), { type: "GET_STATE" }),
+    callApi(api.runtime.sendMessage.bind(api.runtime), { type: "GET_SCREENSHOTS" })
   ]);
 
   const state = stateRes?.state || {};
@@ -77,7 +118,7 @@ async function init() {
   if (!shots.beforeDataUrl || !shots.afterDataUrl) {
     messageEl.className = "message error";
     messageEl.textContent =
-      "Screenshots are not currently in memory (the extension service worker may have restarted). Return to the page and run a comparison again.";
+      "Screenshots are not currently in memory (the background script may have restarted). Return to the page and run a comparison again.";
     gridEl.style.display = "none";
     return;
   }

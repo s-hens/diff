@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Reload Pixel Diff",
-  "version": "1.2.0",
-  "description": "Captures full-page screenshots by scrolling and stitching before and after a hard refresh, then computes percentage pixel difference.",
+  "version": "1.3.0",
+  "description": "Captures full-page screenshots before and after a hard refresh and computes percentage pixel difference.",
   "permissions": [
     "tabs",
     "storage",
@@ -12,9 +12,15 @@
     "<all_urls>"
   ],
   "background": {
+    "scripts": ["background.js"],
     "service_worker": "background.js"
   },
   "action": {
     "default_popup": "popup.html"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "reload-pixel-diff@example.com"
+    }
   }
 }

@@ -1,3 +1,4 @@
+const api = typeof browser !== "undefined" ? browser : chrome;
 const STORAGE_KEY = "reloadDiffState";
 
 const runBtn = document.getElementById("runBtn");
@@ -14,6 +15,46 @@ const STATUS_LABELS = {
   done: "Comparison complete.",
   error: "Error occurred."
 };
+
+function callApi(fn, ...args) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    try {
+      const maybePromise = fn(...args, (result) => {
+        if (settled) return;
+        settled = true;
+        const err = api.runtime?.lastError;
+        if (err) {
+          reject(new Error(err.message));
+        } else {
+          resolve(result);
+        }
+      });
+
+      if (maybePromise && typeof maybePromise.then === "function") {
+        maybePromise.then(
+          (res) => {
+            if (!settled) {
+              settled = true;
+              resolve(res);
+            }
+          },
+          (err) => {
+            if (!settled) {
+              settled = true;
+              reject(err instanceof Error ? err : new Error(String(err)));
+            }
+          }
+        );
+      }
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  });
+}
 
 function renderState(state) {
   const busy = [
@@ -39,14 +80,18 @@ function renderState(state) {
 }
 
 async function refreshUI() {
-  const res = await chrome.runtime.sendMessage({ type: "GET_STATE" });
+  const res = await callApi(api.runtime.sendMessage.bind(api.runtime), { type: "GET_STATE" });
   if (res?.ok) {
     renderState(res.state);
   }
 }
 
 runBtn.addEventListener("click", async () => {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tabs = await callApi(api.tabs.query.bind(api.tabs), {
+    active: true,
+    currentWindow: true
+  });
+  const tab = tabs?.[0];
   if (!tab) return;
 
   runBtn.disabled = true;
@@ -54,15 +99,16 @@ runBtn.addEventListener("click", async () => {
   statusEl.textContent = STATUS_LABELS.capturing_before;
   resultEl.textContent = "";
 
-  await chrome.runtime.sendMessage({ type: "START_DIFF", tab });
+  await callApi(api.runtime.sendMessage.bind(api.runtime), { type: "START_DIFF", tab });
   await refreshUI();
 });
 
-viewShotsBtn.addEventListener("click", () => {
-  chrome.tabs.create({ url: chrome.runtime.getURL("viewer.html") });
+viewShotsBtn.addEventListener("click", async () => {
+  const url = api.runtime.getURL("viewer.html");
+  await callApi(api.tabs.create.bind(api.tabs), { url });
 });
 
-chrome.storage.onChanged.addListener((changes, areaName) => {
+api.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && changes.reloadDiffState) {
     renderState(changes.reloadDiffState.newValue);
   }

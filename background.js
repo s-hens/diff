@@ -1,25 +1,66 @@
+const api = typeof browser !== "undefined" ? browser : chrome;
+
 const STORAGE_KEY = "reloadDiffState";
 const SETTLE_DELAY_MS = 800;
 const STEP_DELAY_MS = 250;
 const MAX_CAPTURE_HEIGHT_CSS = 8000;
 const STEP_TIMEOUT_MS = 15000;
 
-// Keep large image data URLs in memory instead of chrome.storage.local
 let latestScreenshots = {
   beforeDataUrl: null,
   afterDataUrl: null
 };
 
-async function setState(patch) {
-  const current = await getState();
-  const next = { ...current, ...patch };
-  await chrome.storage.local.set({ [STORAGE_KEY]: next });
-  return next;
+function callApi(fn, ...args) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    try {
+      const maybePromise = fn(...args, (result) => {
+        if (settled) return;
+        settled = true;
+        const err = api.runtime?.lastError;
+        if (err) {
+          reject(new Error(err.message));
+        } else {
+          resolve(result);
+        }
+      });
+
+      if (maybePromise && typeof maybePromise.then === "function") {
+        maybePromise.then(
+          (res) => {
+            if (!settled) {
+              settled = true;
+              resolve(res);
+            }
+          },
+          (err) => {
+            if (!settled) {
+              settled = true;
+              reject(err instanceof Error ? err : new Error(String(err)));
+            }
+          }
+        );
+      }
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  });
 }
 
 async function getState() {
-  const res = await chrome.storage.local.get(STORAGE_KEY);
-  return res[STORAGE_KEY] || { status: "idle" };
+  const res = await callApi(api.storage.local.get.bind(api.storage.local), STORAGE_KEY);
+  return res?.[STORAGE_KEY] || { status: "idle" };
+}
+
+async function setState(patch) {
+  const current = await getState();
+  const next = { ...current, ...patch };
+  await callApi(api.storage.local.set.bind(api.storage.local), { [STORAGE_KEY]: next });
+  return next;
 }
 
 function withTimeout(promise, ms, label) {
@@ -34,24 +75,40 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function captureVisibleTab(windowId) {
+function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
-    chrome.tabs.captureVisibleTab(windowId, { format: "png" }, (dataUrl) => {
-      if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
-      } else if (!dataUrl) {
-        reject(new Error("Empty screenshot returned."));
-      } else {
-        resolve(dataUrl);
-      }
-    });
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Failed converting stitched image to data URL."));
+    reader.readAsDataURL(blob);
   });
 }
 
-async function getPageMetrics(tabId) {
-  const [{ result }] = await chrome.scripting.executeScript({
+async function captureVisibleTab(windowId) {
+  const dataUrl = await callApi(
+    api.tabs.captureVisibleTab.bind(api.tabs),
+    windowId,
+    { format: "png" }
+  );
+  if (!dataUrl) {
+    throw new Error("Empty screenshot returned.");
+  }
+  return dataUrl;
+}
+
+async function execInTab(tabId, func, args = []) {
+  const results = await callApi(api.scripting.executeScript.bind(api.scripting), {
     target: { tabId },
-    func: (maxHeight) => {
+    func,
+    args
+  });
+  return results?.[0]?.result;
+}
+
+async function getPageMetrics(tabId) {
+  return execInTab(
+    tabId,
+    (maxHeight) => {
       const doc = document.documentElement;
       const body = document.body;
       const scrollHeight = Math.max(
@@ -67,19 +124,18 @@ async function getPageMetrics(tabId) {
         originalScrollY: window.scrollY
       };
     },
-    args: [MAX_CAPTURE_HEIGHT_CSS]
-  });
-  return result;
+    [MAX_CAPTURE_HEIGHT_CSS]
+  );
 }
 
 async function scrollToY(tabId, y) {
-  await chrome.scripting.executeScript({
-    target: { tabId },
-    func: (targetY) => {
+  await execInTab(
+    tabId,
+    (targetY) => {
       window.scrollTo({ top: targetY, left: 0, behavior: "instant" });
     },
-    args: [y]
-  });
+    [y]
+  );
 }
 
 async function captureFullPage(tabId, windowId) {
@@ -100,10 +156,7 @@ async function captureFullPage(tabId, windowId) {
       await sleep(STEP_DELAY_MS);
 
       const actualY = await withTimeout(
-        chrome.scripting.executeScript({
-          target: { tabId },
-          func: () => window.scrollY
-        }).then(([{ result }]) => result),
+        execInTab(tabId, () => window.scrollY),
         STEP_TIMEOUT_MS,
         "Checking scroll position"
       );
@@ -121,8 +174,7 @@ async function captureFullPage(tabId, windowId) {
       slices.push({
         bitmap,
         actualY,
-        isLast: i === positions.length - 1,
-        remainingCssHeight: Math.max(1, targetHeight - actualY)
+        isLast: i === positions.length - 1
       });
     }
 
@@ -136,11 +188,8 @@ async function captureFullPage(tabId, windowId) {
     for (const slice of slices) {
       const destY = Math.round(slice.actualY * scale);
       const maxSliceHeightPx = totalHeight - destY;
-      const drawHeightPx = slice.isLast
-        ? Math.min(slice.bitmap.height, maxSliceHeightPx)
-        : Math.min(slice.bitmap.height, maxSliceHeightPx);
+      const drawHeightPx = Math.min(slice.bitmap.height, maxSliceHeightPx);
 
-      // If scrolled near bottom, crop the top portion of the bitmap that was already captured
       const overlapCss = Math.max(0, slice.actualY + viewportHeight - targetHeight);
       const srcTopPx = slice.isLast && overlapCss > 0
         ? Math.min(slice.bitmap.height - 1, Math.round(overlapCss * scale))
@@ -173,43 +222,26 @@ async function captureFullPage(tabId, windowId) {
   }
 }
 
-function blobToDataUrl(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error("Failed converting stitched image to data URL."));
-    reader.readAsDataURL(blob);
-  });
-}
-
-function reloadTabHard(tabId) {
-  return new Promise((resolve, reject) => {
-    chrome.tabs.reload(tabId, { bypassCache: true }, () => {
-      if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
-      } else {
-        resolve();
-      }
-    });
-  });
+async function reloadTabHard(tabId) {
+  await callApi(api.tabs.reload.bind(api.tabs), tabId, { bypassCache: true });
 }
 
 function waitForTabComplete(tabId, timeoutMs = 20000) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      chrome.tabs.onUpdated.removeListener(onUpdated);
+      api.tabs.onUpdated.removeListener(onUpdated);
       reject(new Error("Timed out waiting for tab reload to finish."));
     }, timeoutMs);
 
     function onUpdated(updatedTabId, info) {
       if (updatedTabId === tabId && info.status === "complete") {
         clearTimeout(timer);
-        chrome.tabs.onUpdated.removeListener(onUpdated);
+        api.tabs.onUpdated.removeListener(onUpdated);
         resolve();
       }
     }
 
-    chrome.tabs.onUpdated.addListener(onUpdated);
+    api.tabs.onUpdated.addListener(onUpdated);
   });
 }
 
@@ -300,7 +332,7 @@ async function startComparison(tab) {
   });
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "START_DIFF") {
     startComparison(message.tab)
       .then(() => sendResponse({ ok: true }))
