@@ -9,11 +9,11 @@ To use this extension:
 2. In another tab, perform the update you are testing.
 3. Return to the tab with the site loaded. Open the extension, then click the big pink "Capture, Refresh, & Compare" button.
 4. The extension will do the following:
-....1. Take a full-page screenshot of the tab.
-....2. Hard refresh the tab.
-....3. Take a second full-page screenshot.
-....4. Compare the two screenshots.
-....5. Output % difference and show you the screenshots with changed areas highlighted.
+    1. Take a full-page screenshot of the tab.
+    2. Hard refresh the tab.
+    3. Take a second full-page screenshot.
+    4. Compare the two screenshots.
+    5. Output % difference and show you the screenshots with changed areas highlighted.
 
 ## How to install on Chromium-based browsers
 
