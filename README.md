@@ -1,13 +1,13 @@
 # Diff
 
-This is a browser extension designed to help with visual testing during WordPress updates. It is compatible with Chromium-based browsers (Chrome, Brave, Microsoft Edge, etc.) and Firefox.
+This is a browser extension designed to help with visual testing during WordPress updates. It is compatible with Chromium-based browsers (Chrome, Brave, Microsoft Edge, etc.) and Firefox. It was created with help from Gemini AI.
 
 ## How it works
 
 To use this extension:
 1. Open the site you are working on.
 2. In another tab, perform the update you are testing.
-3. Return to the tab with the site loaded. Open the extension, then click the big pink "Capture, Refresh, & Compare" button.
+3. Return to the tab with the site loaded. Open the extension, then click the big pink Capture, Refresh, & Compare button.
 4. The extension will do the following:
     1. Take a full-page screenshot of the tab.
     2. Hard refresh the tab.
@@ -19,10 +19,10 @@ To use this extension:
 
 1. Go to chrome://extensions (or brave://extensions, edge://extensions, etc. as the case may be).
 2. Switch on Developer mode.
-3. Click "Load unpacked", and select the /diff/ folder itself.
+3. Click Load unpacked, and select the /diff/ folder itself.
 
 ## How to install on Firefox
 
 1. Go to about:debugging.
 2. Click on This Firefox.
-3. Click "Load Temporary Add-on...", open the /diff/ folder, and select manifest.json.
+3. Click Load Temporary Add-on..., open the /diff/ folder, and select manifest.json.
