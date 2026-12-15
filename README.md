@@ -4,7 +4,7 @@ This is a browser extension designed to help with visual testing during WordPres
 
 ## How to download
 1. Download this repo as a zip.
-2. Extract the files anywhere you want them on your computer. Make sure the files are directly inside just one folder. I named mine diff. The file structure should look like this:
+2. Extract the files anywhere you want them on your computer. Make sure the files are nested inside just one folder. I named mine diff. The file structure should look like this:
 ```
 └── diff/
     ├── background.js
