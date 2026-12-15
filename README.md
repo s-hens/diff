@@ -9,8 +9,8 @@ This is a browser extension designed to help with visual testing during WordPres
 └── diff/
     ├── background.js
     ├── manifest.json
-    ├── popup.html
-    ├── popup.js
+    ├── progress.html
+    ├── progress.js
     ├── README.md
     ├── viewer.html
     └── viewer.js
@@ -32,9 +32,9 @@ Note: In Firefox, you will have to re-add this extension each time you start a n
 
 ## How to use
 
-1. Open the site you are working on.
+1. Open the site you are working on. You may open one tab, or open several pages in a tab group.
 2. In another tab, perform the update you are testing.
-3. Return to the tab with the site loaded. Open the extension, then click the big pink Capture, Refresh, & Compare button.
+3. Return to the tab/group with the site loaded. Open the extension, select Current Tab or Tab Group, then click the big pink Capture, Refresh, & Compare button.
 4. The extension will do the following:
     1. Take a full-page screenshot of the tab.
     2. Hard refresh the tab.

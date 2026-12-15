@@ -138,7 +138,7 @@ function renderState(state) {
   if (state.status === "done") {
     resultEl.textContent = state.mode === "group"
       ? "Group comparison complete."
-      : (typeof state.diffPercent === "number" ? `They are ${state.diffPercent}% different.` : "Comparison complete.");
+      : (typeof state.diffPercent === "number" ? `${state.diffPercent}% difference detected.` : "Comparison complete.");
     viewShotsBtn.style.display = state.hasScreenshots ? "block" : "none";
   } else {
     resultEl.textContent = "";
