@@ -11,11 +11,8 @@ const CAPTURE_RETRY_DELAY_MS = 750;
 const MAX_CAPTURE_RETRIES = 2;
 
 let lastCaptureAt = 0;
-
-let latestScreenshots = {
-  beforeDataUrl: null,
-  afterDataUrl: null
-};
+let latestResults = [];
+let progressWindowId = null;
 
 function callApi(fn, ...args) {
   return new Promise((resolve, reject) => {
@@ -166,7 +163,13 @@ async function scrollToY(tabId, y) {
   );
 }
 
+async function activateTab(tabId) {
+  await callApi(api.tabs.update.bind(api.tabs), tabId, { active: true });
+  await sleep(150);
+}
+
 async function captureFullPage(tabId, windowId) {
+  await activateTab(tabId);
   const metrics = await withTimeout(getPageMetrics(tabId), STEP_TIMEOUT_MS, "Reading page size");
   const { viewportHeight, targetHeight, originalScrollY } = metrics;
 
@@ -179,6 +182,7 @@ async function captureFullPage(tabId, windowId) {
   const slices = [];
   try {
     for (let i = 0; i < positions.length; i++) {
+      await activateTab(tabId);
       const y = positions[i];
       await withTimeout(scrollToY(tabId, y), STEP_TIMEOUT_MS, "Scrolling page");
       await sleep(STEP_DELAY_MS);
@@ -315,54 +319,236 @@ async function computeDiffPercentage(dataUrl1, dataUrl2, threshold = 10) {
   return Number(((diffPixels / totalPixels) * 100).toFixed(2));
 }
 
-async function startComparison(tab) {
-  if (!tab?.id || tab.windowId == null) {
-    throw new Error("No active tab found.");
+function isCapturableUrl(url = "") {
+  return /^https?:\/\//i.test(url);
+}
+
+async function resolveTargetTabs({ mode, tab, tabId, groupId, windowId }) {
+  if (mode === "group") {
+    if (typeof groupId !== "number" || groupId < 0) {
+      throw new Error("Please select a valid tab group.");
+    }
+    const tabs = await callApi(api.tabs.query.bind(api.tabs), { groupId, windowId });
+    if (!tabs || tabs.length === 0) {
+      throw new Error("No tabs found in the selected tab group.");
+    }
+    return {
+      tabs,
+      targetWindowId: windowId ?? tabs[0].windowId
+    };
   }
 
-  latestScreenshots = { beforeDataUrl: null, afterDataUrl: null };
+  let resolvedTab = tab;
+  if (!resolvedTab && typeof tabId === "number") {
+    resolvedTab = await callApi(api.tabs.get.bind(api.tabs), tabId);
+  }
+  if (!resolvedTab?.id || resolvedTab.windowId == null) {
+    throw new Error("No active tab found.");
+  }
+  return {
+    tabs: [resolvedTab],
+    targetWindowId: resolvedTab.windowId
+  };
+}
+
+async function processSingleTab(targetTab, targetWindowId, index, total, mode, groupLabel) {
+  const labelPrefix = mode === "group" ? `[${index + 1}/${total}] ` : "";
+  const tabTitle = targetTab.title || targetTab.url || `Tab ${targetTab.id}`;
+  const tabUrl = targetTab.url || "";
+
+  if (!isCapturableUrl(tabUrl)) {
+    return {
+      tabId: targetTab.id,
+      title: tabTitle,
+      url: tabUrl,
+      groupLabel,
+      skipped: true,
+      error: "Skipped unsupported browser/internal URL.",
+      diffPercent: null,
+      beforeDataUrl: null,
+      afterDataUrl: null
+    };
+  }
 
   await setState({
     status: "capturing_before",
-    tabId: tab.id,
-    windowId: tab.windowId,
-    url: tab.url || "",
-    error: null,
-    diffPercent: null,
-    hasScreenshots: false
+    progressText: `${labelPrefix}Capturing before reload: ${tabTitle}`,
+    currentTabIndex: index + 1,
+    totalTabs: total
   });
-
-  const beforeDataUrl = await captureFullPage(tab.id, tab.windowId);
-  latestScreenshots.beforeDataUrl = beforeDataUrl;
+  const beforeDataUrl = await captureFullPage(targetTab.id, targetWindowId);
 
   await setState({
     status: "reloading",
-    hasScreenshots: true
+    progressText: `${labelPrefix}Hard refreshing: ${tabTitle}`
   });
-
-  const completePromise = waitForTabComplete(tab.id);
-  await reloadTabHard(tab.id);
+  const completePromise = waitForTabComplete(targetTab.id);
+  await reloadTabHard(targetTab.id);
   await completePromise;
   await sleep(SETTLE_DELAY_MS);
 
-  await setState({ status: "capturing_after" });
-  const afterDataUrl = await captureFullPage(tab.id, tab.windowId);
-  latestScreenshots.afterDataUrl = afterDataUrl;
+  await setState({
+    status: "capturing_after",
+    progressText: `${labelPrefix}Capturing after reload: ${tabTitle}`
+  });
+  const afterDataUrl = await captureFullPage(targetTab.id, targetWindowId);
 
-  await setState({ status: "comparing" });
+  await setState({
+    status: "comparing",
+    progressText: `${labelPrefix}Comparing pixels: ${tabTitle}`
+  });
   const diffPercent = await computeDiffPercentage(beforeDataUrl, afterDataUrl);
+
+  return {
+    tabId: targetTab.id,
+    title: tabTitle,
+    url: tabUrl,
+    groupLabel,
+    skipped: false,
+    error: null,
+    diffPercent,
+    beforeDataUrl,
+    afterDataUrl
+  };
+}
+
+async function startComparison(options) {
+  const mode = options?.mode === "group" ? "group" : "tab";
+  const { tabs, targetWindowId } = await resolveTargetTabs({
+    mode,
+    tab: options?.tab,
+    tabId: options?.tabId,
+    groupId: options?.groupId,
+    windowId: options?.windowId
+  });
+
+  let groupLabel = "";
+  if (mode === "group" && api.tabGroups?.get) {
+    try {
+      const grp = await callApi(api.tabGroups.get.bind(api.tabGroups), options.groupId);
+      groupLabel = grp?.title ? `${grp.title} (#${options.groupId})` : `Group #${options.groupId}`;
+    } catch {
+      groupLabel = `Group #${options.groupId}`;
+    }
+  }
+
+  latestResults = [];
+
+  await setState({
+    status: "capturing_before",
+    mode,
+    groupId: mode === "group" ? options.groupId : null,
+    groupLabel,
+    url: mode === "tab" ? (tabs[0]?.url || "") : groupLabel,
+    error: null,
+    diffPercent: null,
+    hasScreenshots: false,
+    currentTabIndex: 0,
+    totalTabs: tabs.length,
+    progressText: `Starting ${mode === "group" ? "tab group" : "tab"} comparison...`,
+    resultsSummary: []
+  });
+
+  for (let i = 0; i < tabs.length; i++) {
+    const entry = await processSingleTab(tabs[i], targetWindowId, i, tabs.length, mode, groupLabel);
+    latestResults.push(entry);
+
+    const validEntries = latestResults.filter((r) => !r.skipped && typeof r.diffPercent === "number");
+    const singleDiff = mode === "tab" && validEntries[0] ? validEntries[0].diffPercent : null;
+
+    await setState({
+      hasScreenshots: validEntries.length > 0,
+      diffPercent: singleDiff,
+      resultsSummary: latestResults.map((r, idx) => ({
+        index: idx,
+        title: r.title,
+        url: r.url,
+        skipped: r.skipped,
+        error: r.error,
+        diffPercent: r.diffPercent,
+        hasScreenshots: !r.skipped && Boolean(r.beforeDataUrl && r.afterDataUrl)
+      }))
+    });
+  }
+
+  const validResults = latestResults.filter((r) => !r.skipped && typeof r.diffPercent === "number");
+  if (validResults.length === 0) {
+    throw new Error("No capturable tabs were processed (check that tabs are http/https pages).");
+  }
 
   await setState({
     status: "done",
-    diffPercent,
+    diffPercent: mode === "tab" ? validResults[0].diffPercent : null,
     hasScreenshots: true,
+    progressText: mode === "group"
+      ? `Completed ${validResults.length} of ${tabs.length} tab(s) in ${groupLabel}.`
+      : "Comparison complete.",
     completedAt: new Date().toISOString()
   });
 }
 
+async function listWindowGroups(windowId) {
+  if (!api.tabGroups?.query) {
+    return [];
+  }
+  const query = typeof windowId === "number" ? { windowId } : {};
+  return await callApi(api.tabGroups.query.bind(api.tabGroups), query);
+}
+
+async function openOrFocusProgressWindow(clickedTab) {
+  if (typeof progressWindowId === "number") {
+    try {
+      const existing = await callApi(api.windows.get.bind(api.windows), progressWindowId);
+      if (existing && typeof existing.id === "number") {
+        await callApi(api.windows.update.bind(api.windows), existing.id, { focused: true });
+        return;
+      }
+    } catch {
+      progressWindowId = null;
+    }
+  }
+
+  const params = new URLSearchParams();
+  if (clickedTab?.windowId != null) params.set("windowId", String(clickedTab.windowId));
+  if (clickedTab?.id != null) params.set("tabId", String(clickedTab.id));
+  if (typeof clickedTab?.groupId === "number" && clickedTab.groupId >= 0) {
+    params.set("groupId", String(clickedTab.groupId));
+  }
+
+  const url = `${api.runtime.getURL("progress.html")}?${params.toString()}`;
+  const created = await callApi(api.windows.create.bind(api.windows), {
+    url,
+    type: "popup",
+    width: 390,
+    height: 470
+  });
+  if (created && typeof created.id === "number") {
+    progressWindowId = created.id;
+  }
+}
+
+if (api.windows?.onRemoved) {
+  api.windows.onRemoved.addListener((closedWindowId) => {
+    if (closedWindowId === progressWindowId) {
+      progressWindowId = null;
+    }
+  });
+}
+
+api.action.onClicked.addListener(async (clickedTab) => {
+  await openOrFocusProgressWindow(clickedTab);
+});
+
 api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "GET_GROUPS") {
+    listWindowGroups(message.windowId)
+      .then((groups) => sendResponse({ ok: true, groups }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
   if (message?.type === "START_DIFF") {
-    startComparison(message.tab)
+    startComparison(message)
       .then(() => sendResponse({ ok: true }))
       .catch(async (err) => {
         await setState({ status: "error", error: err.message });
@@ -379,7 +565,21 @@ api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message?.type === "GET_SCREENSHOTS") {
-    sendResponse({ ok: true, screenshots: latestScreenshots });
+    const idx = typeof message.index === "number" ? message.index : 0;
+    const item = latestResults[idx] || latestResults.find((r) => !r.skipped) || null;
+    sendResponse({
+      ok: true,
+      result: item,
+      results: latestResults.map((r, i) => ({
+        index: i,
+        title: r.title,
+        url: r.url,
+        skipped: r.skipped,
+        error: r.error,
+        diffPercent: r.diffPercent,
+        hasScreenshots: !r.skipped && Boolean(r.beforeDataUrl && r.afterDataUrl)
+      }))
+    });
     return false;
   }
 });

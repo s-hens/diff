@@ -5,6 +5,8 @@ const summaryEl = document.getElementById("summary");
 const metaEl = document.getElementById("meta");
 const messageEl = document.getElementById("message");
 const gridEl = document.getElementById("grid");
+const tabPickerWrap = document.getElementById("tabPickerWrap");
+const tabPicker = document.getElementById("tabPicker");
 const beforeImg = document.getElementById("beforeImg");
 const afterImg = document.getElementById("afterImg");
 const diffCanvas = document.getElementById("diffCanvas");
@@ -98,39 +100,72 @@ async function renderHighlightedDiff(beforeDataUrl, afterDataUrl, threshold = TH
   diffCtx.putImageData(outImageData, 0, 0);
 }
 
-async function init() {
-  const [stateRes, shotsRes] = await Promise.all([
-    callApi(api.runtime.sendMessage.bind(api.runtime), { type: "GET_STATE" }),
-    callApi(api.runtime.sendMessage.bind(api.runtime), { type: "GET_SCREENSHOTS" })
-  ]);
+async function showResultAtIndex(index, state) {
+  const shotsRes = await callApi(api.runtime.sendMessage.bind(api.runtime), {
+    type: "GET_SCREENSHOTS",
+    index
+  });
 
-  const state = stateRes?.state || {};
-  const shots = shotsRes?.screenshots || {};
-
-  if (typeof state.diffPercent === "number") {
-    summaryEl.textContent = `${state.diffPercent}% difference detected.`;
-  } else {
-    summaryEl.textContent = "Screenshot Diff Viewer";
-  }
-
-  metaEl.textContent = state.url ? `Page: ${state.url}` : "";
-
-  if (!shots.beforeDataUrl || !shots.afterDataUrl) {
+  const item = shotsRes?.result;
+  if (!item || !item.beforeDataUrl || !item.afterDataUrl) {
     messageEl.className = "message error";
     messageEl.textContent =
-      "Screenshots are not currently in memory (the background script may have restarted). Return to the page and run a comparison again.";
+      "Screenshots are not currently in memory (the background script may have restarted). Run a comparison again.";
+    messageEl.style.display = "block";
     gridEl.style.display = "none";
     return;
   }
 
-  messageEl.textContent = "Rendering screenshots and pixel diff...";
-  beforeImg.src = shots.beforeDataUrl;
-  afterImg.src = shots.afterDataUrl;
+  if (state.mode === "group") {
+    summaryEl.textContent = `${item.title}: ${item.diffPercent}% different`;
+  } else {
+    summaryEl.textContent = `${item.diffPercent}% difference detected.`;
+  }
 
-  await renderHighlightedDiff(shots.beforeDataUrl, shots.afterDataUrl);
+  metaEl.textContent = item.url ? `Page: ${item.url}` : "";
+  messageEl.style.display = "block";
+  messageEl.className = "message";
+  messageEl.textContent = "Rendering screenshots and pixel diff...";
+  gridEl.style.display = "none";
+
+  beforeImg.src = item.beforeDataUrl;
+  afterImg.src = item.afterDataUrl;
+
+  await renderHighlightedDiff(item.beforeDataUrl, item.afterDataUrl);
 
   messageEl.style.display = "none";
   gridEl.style.display = "grid";
+}
+
+async function init() {
+  const [stateRes, shotsRes] = await Promise.all([
+    callApi(api.runtime.sendMessage.bind(api.runtime), { type: "GET_STATE" }),
+    callApi(api.runtime.sendMessage.bind(api.runtime), { type: "GET_SCREENSHOTS", index: 0 })
+  ]);
+
+  const state = stateRes?.state || {};
+  const results = shotsRes?.results || [];
+  const viewable = results.filter((r) => r.hasScreenshots);
+
+  if (viewable.length > 1) {
+    tabPicker.innerHTML = "";
+    for (const r of viewable) {
+      const opt = document.createElement("option");
+      opt.value = String(r.index);
+      opt.textContent = `${r.title} (${r.diffPercent}%)`;
+      tabPicker.appendChild(opt);
+    }
+    tabPickerWrap.style.display = "flex";
+    tabPicker.addEventListener("change", () => {
+      showResultAtIndex(Number(tabPicker.value), state).catch((err) => {
+        messageEl.className = "message error";
+        messageEl.textContent = `Failed to load tab screenshot: ${err.message}`;
+      });
+    });
+  }
+
+  const firstIndex = viewable[0]?.index ?? 0;
+  await showResultAtIndex(firstIndex, state);
 }
 
 init().catch((err) => {

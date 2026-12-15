@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Diff</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 16px;
+      background: #ffffff;
+      color: #111827;
+    }
+    h1 {
+      margin: 0 0 12px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .mode-row {
+      display: flex;
+      gap: 14px;
+      margin-bottom: 10px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .mode-row label {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+    select {
+      width: 100%;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      font-size: 13px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      background: #fff;
+      color: #111827;
+    }
+    button {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 0;
+      border-radius: 6px;
+      background: #D60270;
+      color: #fff;
+    }
+    button.secondary {
+      margin-top: 12px;
+      background: #111827;
+      color: #fff;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    #status {
+      margin-top: 12px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: #374151;
+      padding: 10px 12px;
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+    }
+    #result {
+      margin-top: 12px;
+      font-size: 18px;
+      font-weight: 700;
+      color: #111827;
+    }
+    #groupSummary {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #374151;
+    }
+    #groupSummary div {
+      padding: 5px 0;
+      border-bottom: 1px solid #f3f4f6;
+    }
+    .error {
+      color: #b91c1c;
+    }
+  </style>
+</head>
+<body>
+  <h1>Diff</h1>
+
+  <div class="mode-row">
+    <label><input type="radio" name="mode" value="tab" checked /> Current Tab</label>
+    <label><input type="radio" name="mode" value="group" /> Tab Group</label>
+  </div>
+
+  <select id="groupSelect" style="display: none;"></select>
+
+  <button id="runBtn">Capture, Refresh, & Compare</button>
+
+  <div id="status">Ready.</div>
+  <div id="result"></div>
+  <div id="groupSummary"></div>
+
+  <button id="viewShotsBtn" class="secondary" style="display: none;">View Screenshots</button>
+
+  <script src="progress.js"></script>
+</body>
+</html>

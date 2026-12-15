@@ -1,10 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Diff",
-  "version": "1.0.0",
-  "description": "Captures full-page screenshots before and after a hard refresh, computes percentage pixel difference, and highlights changed areas.",
+  "version": "1.0",
+  "author": "Steph Stoner",
+  "developer": {
+    "name": "Steph Stoner"
+  },
+ "description": "Captures full-page screenshots before and after a hard refresh, computes percentage pixel difference, and highlights changed areas.",
   "permissions": [
     "tabs",
+    "tabGroups",
     "storage",
     "scripting"
   ],
@@ -15,9 +20,7 @@
     "scripts": ["background.js"],
     "service_worker": "background.js"
   },
-  "action": {
-    "default_popup": "popup.html"
-  },
+  "action": {},
   "browser_specific_settings": {
     "gecko": {
       "id": "reload-pixel-diff@example.com"

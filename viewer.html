@@ -22,7 +22,7 @@
       margin-bottom: 20px;
       display: flex;
       flex-wrap: wrap;
-      align-items: baseline;
+      align-items: center;
       justify-content: space-between;
       gap: 12px;
     }
@@ -34,6 +34,18 @@
       font-size: 13px;
       color: #4b5563;
       word-break: break-all;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    select {
+      padding: 6px 10px;
+      font-size: 13px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      background: #fff;
     }
     .message {
       background: #ffffff;
@@ -81,23 +93,29 @@
 </head>
 <body>
   <header>
-    <div id="summary" class="summary">Loading comparison...</div>
-    <div id="meta" class="meta"></div>
+    <div>
+      <div id="summary" class="summary">Loading comparison...</div>
+      <div id="meta" class="meta"></div>
+    </div>
+    <div id="tabPickerWrap" class="controls" style="display: none;">
+      <label for="tabPicker">Tab:</label>
+      <select id="tabPicker"></select>
+    </div>
   </header>
 
   <div id="message" class="message">Fetching screenshots from extension background...</div>
 
   <main id="grid" class="grid" style="display: none;">
     <section class="panel">
-      <h2>Screenshot 1: Before Reload</h2>
+      <h2>Screenshot 1 (Before Reload)</h2>
       <img id="beforeImg" alt="Screenshot 1 before reload" />
     </section>
     <section class="panel">
-      <h2>Screenshot 2: After Reload</h2>
+      <h2>Screenshot 2 (After Reload)</h2>
       <img id="afterImg" alt="Screenshot 2 after reload" />
     </section>
     <section class="panel">
-      <h2>Screenshot 2: Changes Highlighted</h2>
+      <h2>Screenshot 2 — Changed Pixels (50% Yellow)</h2>
       <canvas id="diffCanvas"></canvas>
     </section>
   </main>
