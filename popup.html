@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Reload Pixel Diff</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      width: 300px;
+      margin: 14px;
+      color: #111827;
+    }
+    button {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 0;
+      border-radius: 6px;
+      background: #2563eb;
+      color: #fff;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    #status {
+      margin-top: 12px;
+      font-size: 13px;
+      line-height: 1.4;
+      color: #374151;
+    }
+    #result {
+      margin-top: 12px;
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .error {
+      color: #b91c1c;
+    }
+  </style>
+</head>
+<body>
+  <button id="runBtn">Capture, Hard Refresh &amp; Compare</button>
+  <div id="status">Ready.</div>
+  <div id="result"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
