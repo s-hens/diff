@@ -1,6 +1,14 @@
+const STORAGE_KEY = "reloadDiffState";
+const THRESHOLD = 10;
+
 const runBtn = document.getElementById("runBtn");
+const viewShotsBtn = document.getElementById("viewShotsBtn");
 const statusEl = document.getElementById("status");
 const resultEl = document.getElementById("result");
+const screenshotsView = document.getElementById("screenshotsView");
+const beforeImg = document.getElementById("beforeImg");
+const afterImg = document.getElementById("afterImg");
+const diffCanvas = document.getElementById("diffCanvas");
 
 const STATUS_LABELS = {
   idle: "Ready.",
@@ -11,6 +19,59 @@ const STATUS_LABELS = {
   done: "Comparison complete.",
   error: "Error occurred."
 };
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Failed to decode screenshot image."));
+    img.src = src;
+  });
+}
+
+async function renderHighlightedDiff(beforeDataUrl, afterDataUrl, threshold = THRESHOLD) {
+  const [img1, img2] = await Promise.all([
+    loadImage(beforeDataUrl),
+    loadImage(afterDataUrl)
+  ]);
+
+  const width = Math.min(img1.width, img2.width);
+  const height = Math.min(img1.height, img2.height);
+
+  // Extract pixels from screenshot 1
+  const tempCanvas1 = document.createElement("canvas");
+  tempCanvas1.width = width;
+  tempCanvas1.height = height;
+  const ctx1 = tempCanvas1.getContext("2d");
+  ctx1.drawImage(img1, 0, 0, width, height);
+  const data1 = ctx1.getImageData(0, 0, width, height).data;
+
+  // Draw screenshot 2 onto the visible diff canvas and blend yellow on changed pixels
+  diffCanvas.width = width;
+  diffCanvas.height = height;
+  const diffCtx = diffCanvas.getContext("2d");
+  diffCtx.drawImage(img2, 0, 0, width, height);
+
+  const outImageData = diffCtx.getImageData(0, 0, width, height);
+  const out = outImageData.data;
+
+  for (let i = 0; i < out.length; i += 4) {
+    const dr = Math.abs(data1[i] - out[i]);
+    const dg = Math.abs(data1[i + 1] - out[i + 1]);
+    const db = Math.abs(data1[i + 2] - out[i + 2]);
+    const da = Math.abs(data1[i + 3] - out[i + 3]);
+
+    if (dr > threshold || dg > threshold || db > threshold || da > threshold) {
+      // 50% opacity yellow (255, 255, 0) over screenshot 2's RGB channels
+      out[i] = Math.round(0.5 * out[i] + 0.5 * 255);
+      out[i + 1] = Math.round(0.5 * out[i + 1] + 0.5 * 255);
+      out[i + 2] = Math.round(0.5 * out[i + 2] + 0.5 * 0);
+      // Keep original alpha
+    }
+  }
+
+  diffCtx.putImageData(outImageData, 0, 0);
+}
 
 function renderState(state) {
   const busy = [
@@ -28,8 +89,12 @@ function renderState(state) {
 
   if (state.status === "done" && typeof state.diffPercent === "number") {
     resultEl.textContent = `They are ${state.diffPercent}% different.`;
+    viewShotsBtn.style.display =
+      state.beforeDataUrl && state.afterDataUrl ? "block" : "none";
   } else {
     resultEl.textContent = "";
+    viewShotsBtn.style.display = "none";
+    screenshotsView.style.display = "none";
   }
 }
 
@@ -45,11 +110,25 @@ runBtn.addEventListener("click", async () => {
   if (!tab) return;
 
   runBtn.disabled = true;
+  viewShotsBtn.style.display = "none";
+  screenshotsView.style.display = "none";
   statusEl.textContent = STATUS_LABELS.capturing_before;
   resultEl.textContent = "";
 
   await chrome.runtime.sendMessage({ type: "START_DIFF", tab });
   await refreshUI();
+});
+
+viewShotsBtn.addEventListener("click", async () => {
+  const res = await chrome.runtime.sendMessage({ type: "GET_STATE" });
+  const state = res?.state;
+  if (!state?.beforeDataUrl || !state?.afterDataUrl) return;
+
+  beforeImg.src = state.beforeDataUrl;
+  afterImg.src = state.afterDataUrl;
+  screenshotsView.style.display = "block";
+
+  await renderHighlightedDiff(state.beforeDataUrl, state.afterDataUrl);
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
