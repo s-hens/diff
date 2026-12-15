@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Reload Pixel Diff",
-  "version": "1.3.0",
-  "description": "Captures full-page screenshots before and after a hard refresh and computes percentage pixel difference.",
+  "name": "Diff",
+  "version": "1.0.0",
+  "description": "Captures full-page screenshots before and after a hard refresh, computes percentage pixel difference, and highlights changed areas.",
   "permissions": [
     "tabs",
     "storage",

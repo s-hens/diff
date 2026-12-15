@@ -6,6 +6,12 @@ const STEP_DELAY_MS = 250;
 const MAX_CAPTURE_HEIGHT_CSS = 8000;
 const STEP_TIMEOUT_MS = 15000;
 
+const MIN_CAPTURE_INTERVAL_MS = 600;
+const CAPTURE_RETRY_DELAY_MS = 750;
+const MAX_CAPTURE_RETRIES = 2;
+
+let lastCaptureAt = 0;
+
 let latestScreenshots = {
   beforeDataUrl: null,
   afterDataUrl: null
@@ -84,16 +90,38 @@ function blobToDataUrl(blob) {
   });
 }
 
-async function captureVisibleTab(windowId) {
-  const dataUrl = await callApi(
-    api.tabs.captureVisibleTab.bind(api.tabs),
-    windowId,
-    { format: "png" }
-  );
-  if (!dataUrl) {
-    throw new Error("Empty screenshot returned.");
+async function waitForCaptureSlot() {
+  const now = Date.now();
+  const elapsed = now - lastCaptureAt;
+  if (elapsed < MIN_CAPTURE_INTERVAL_MS) {
+    await sleep(MIN_CAPTURE_INTERVAL_MS - elapsed);
   }
-  return dataUrl;
+}
+
+async function captureVisibleTab(windowId) {
+  for (let attempt = 0; attempt <= MAX_CAPTURE_RETRIES; attempt++) {
+    await waitForCaptureSlot();
+    lastCaptureAt = Date.now();
+
+    try {
+      const dataUrl = await callApi(
+        api.tabs.captureVisibleTab.bind(api.tabs),
+        windowId,
+        { format: "png" }
+      );
+      if (!dataUrl) {
+        throw new Error("Empty screenshot returned.");
+      }
+      return dataUrl;
+    } catch (err) {
+      const msg = err?.message || String(err);
+      const isQuotaError = msg.includes("MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND");
+      if (!isQuotaError || attempt === MAX_CAPTURE_RETRIES) {
+        throw err;
+      }
+      await sleep(CAPTURE_RETRY_DELAY_MS * (attempt + 1));
+    }
+  }
 }
 
 async function execInTab(tabId, func, args = []) {
