@@ -6,7 +6,7 @@
   <style>
     body {
       font-family: system-ui, -apple-system, sans-serif;
-      width: 340px;
+      width: 320px;
       margin: 14px;
       color: #111827;
     }
@@ -18,7 +18,7 @@
       cursor: pointer;
       border: 0;
       border-radius: 6px;
-      background: #2563eb;
+      background: #d60270;
       color: #fff;
     }
     button.secondary {
@@ -41,56 +41,17 @@
       font-size: 18px;
       font-weight: 700;
     }
-    #screenshotsView {
-      display: none;
-      margin-top: 14px;
-      border-top: 1px solid #e5e7eb;
-      padding-top: 12px;
-    }
-    .shot {
-      margin-bottom: 12px;
-    }
-    .shot label {
-      display: block;
-      font-size: 12px;
-      font-weight: 600;
-      margin-bottom: 4px;
-      color: #374151;
-    }
-    .shot img,
-    .shot canvas {
-      width: 100%;
-      height: auto;
-      border: 1px solid #d1d5db;
-      border-radius: 4px;
-      display: block;
-    }
     .error {
       color: #b91c1c;
     }
   </style>
 </head>
 <body>
-  <button id="runBtn">Capture, Hard Refresh &amp; Compare</button>
+  <button id="runBtn">Capture, Refresh, & Compare</button>
   <button id="viewShotsBtn" class="secondary" style="display: none;">View Screenshots</button>
 
   <div id="status">Ready.</div>
   <div id="result"></div>
-
-  <div id="screenshotsView">
-    <div class="shot">
-      <label>Screenshot 1 (Before Reload)</label>
-      <img id="beforeImg" alt="Screenshot 1 before reload" />
-    </div>
-    <div class="shot">
-      <label>Screenshot 2 (After Reload)</label>
-      <img id="afterImg" alt="Screenshot 2 after reload" />
-    </div>
-    <div class="shot">
-      <label>Screenshot 2 — Changed Pixels (50% Yellow)</label>
-      <canvas id="diffCanvas"></canvas>
-    </div>
-  </div>
 
   <script src="popup.js"></script>
 </body>

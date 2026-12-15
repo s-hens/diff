@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Screenshot Diff Viewer</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 20px;
+      background: #f3f4f6;
+      color: #111827;
+    }
+    header {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .summary {
+      font-size: 20px;
+      font-weight: 700;
+    }
+    .meta {
+      font-size: 13px;
+      color: #4b5563;
+      word-break: break-all;
+    }
+    .message {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 16px 20px;
+      font-size: 14px;
+      color: #374151;
+    }
+    .error {
+      color: #b91c1c;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1100px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    .panel {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .panel h2 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #374151;
+    }
+    .panel img,
+    .panel canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border: 1px solid #d1d5db;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div id="summary" class="summary">Loading comparison...</div>
+    <div id="meta" class="meta"></div>
+  </header>
+
+  <div id="message" class="message">Fetching screenshots from extension background...</div>
+
+  <main id="grid" class="grid" style="display: none;">
+    <section class="panel">
+      <h2>Screenshot 1: Before Reload</h2>
+      <img id="beforeImg" alt="Screenshot 1 before reload" />
+    </section>
+    <section class="panel">
+      <h2>Screenshot 2: After Reload</h2>
+      <img id="afterImg" alt="Screenshot 2 after reload" />
+    </section>
+    <section class="panel">
+      <h2>Screenshot 2: Changes Highlighted</h2>
+      <canvas id="diffCanvas"></canvas>
+    </section>
+  </main>
+
+  <script src="viewer.js"></script>
+</body>
+</html>
