@@ -12,9 +12,9 @@ const diffCanvas = document.getElementById("diffCanvas");
 
 const STATUS_LABELS = {
   idle: "Ready.",
-  capturing_before: "1/4 Capturing initial screenshot...",
+  capturing_before: "1/4 Capturing initial full-page screenshot...",
   reloading: "2/4 Hard refreshing tab (bypassing cache)...",
-  capturing_after: "3/4 Capturing post-reload screenshot...",
+  capturing_after: "3/4 Capturing post-reload full-page screenshot...",
   comparing: "4/4 Comparing pixels...",
   done: "Comparison complete.",
   error: "Error occurred."
@@ -38,7 +38,6 @@ async function renderHighlightedDiff(beforeDataUrl, afterDataUrl, threshold = TH
   const width = Math.min(img1.width, img2.width);
   const height = Math.min(img1.height, img2.height);
 
-  // Extract pixels from screenshot 1
   const tempCanvas1 = document.createElement("canvas");
   tempCanvas1.width = width;
   tempCanvas1.height = height;
@@ -46,7 +45,6 @@ async function renderHighlightedDiff(beforeDataUrl, afterDataUrl, threshold = TH
   ctx1.drawImage(img1, 0, 0, width, height);
   const data1 = ctx1.getImageData(0, 0, width, height).data;
 
-  // Draw screenshot 2 onto the visible diff canvas and blend yellow on changed pixels
   diffCanvas.width = width;
   diffCanvas.height = height;
   const diffCtx = diffCanvas.getContext("2d");
@@ -62,11 +60,9 @@ async function renderHighlightedDiff(beforeDataUrl, afterDataUrl, threshold = TH
     const da = Math.abs(data1[i + 3] - out[i + 3]);
 
     if (dr > threshold || dg > threshold || db > threshold || da > threshold) {
-      // 50% opacity yellow (255, 255, 0) over screenshot 2's RGB channels
       out[i] = Math.round(0.5 * out[i] + 0.5 * 255);
       out[i + 1] = Math.round(0.5 * out[i + 1] + 0.5 * 255);
       out[i + 2] = Math.round(0.5 * out[i + 2] + 0.5 * 0);
-      // Keep original alpha
     }
   }
 
@@ -89,8 +85,7 @@ function renderState(state) {
 
   if (state.status === "done" && typeof state.diffPercent === "number") {
     resultEl.textContent = `They are ${state.diffPercent}% different.`;
-    viewShotsBtn.style.display =
-      state.beforeDataUrl && state.afterDataUrl ? "block" : "none";
+    viewShotsBtn.style.display = state.hasScreenshots ? "block" : "none";
   } else {
     resultEl.textContent = "";
     viewShotsBtn.style.display = "none";
@@ -120,15 +115,25 @@ runBtn.addEventListener("click", async () => {
 });
 
 viewShotsBtn.addEventListener("click", async () => {
-  const res = await chrome.runtime.sendMessage({ type: "GET_STATE" });
-  const state = res?.state;
-  if (!state?.beforeDataUrl || !state?.afterDataUrl) return;
+  statusEl.className = "";
+  statusEl.textContent = "Loading screenshots...";
 
-  beforeImg.src = state.beforeDataUrl;
-  afterImg.src = state.afterDataUrl;
+  const res = await chrome.runtime.sendMessage({ type: "GET_SCREENSHOTS" });
+  const shots = res?.screenshots;
+
+  if (!shots?.beforeDataUrl || !shots?.afterDataUrl) {
+    statusEl.className = "error";
+    statusEl.textContent =
+      "Screenshots are no longer in memory (service worker restarted). Run a comparison again.";
+    return;
+  }
+
+  beforeImg.src = shots.beforeDataUrl;
+  afterImg.src = shots.afterDataUrl;
   screenshotsView.style.display = "block";
 
-  await renderHighlightedDiff(state.beforeDataUrl, state.afterDataUrl);
+  await renderHighlightedDiff(shots.beforeDataUrl, shots.afterDataUrl);
+  statusEl.textContent = "Comparison complete.";
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {

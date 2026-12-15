@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Reload Pixel Diff",
-  "version": "1.0.0",
-  "description": "Captures a tab, hard refreshes it, captures again, and computes percentage pixel difference.",
+  "version": "1.2.0",
+  "description": "Captures full-page screenshots by scrolling and stitching before and after a hard refresh, then computes percentage pixel difference.",
   "permissions": [
     "tabs",
-    "storage"
+    "storage",
+    "scripting"
   ],
   "host_permissions": [
     "<all_urls>"

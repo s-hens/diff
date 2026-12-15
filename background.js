@@ -1,5 +1,14 @@
 const STORAGE_KEY = "reloadDiffState";
 const SETTLE_DELAY_MS = 800;
+const STEP_DELAY_MS = 250;
+const MAX_CAPTURE_HEIGHT_CSS = 8000;
+const STEP_TIMEOUT_MS = 15000;
+
+// Keep large image data URLs in memory instead of chrome.storage.local
+let latestScreenshots = {
+  beforeDataUrl: null,
+  afterDataUrl: null
+};
 
 async function setState(patch) {
   const current = await getState();
@@ -13,19 +22,163 @@ async function getState() {
   return res[STORAGE_KEY] || { status: "idle" };
 }
 
-function captureTab(windowId) {
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms.`)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function captureVisibleTab(windowId) {
   return new Promise((resolve, reject) => {
     chrome.tabs.captureVisibleTab(windowId, { format: "png" }, (dataUrl) => {
       if (chrome.runtime.lastError) {
         reject(new Error(chrome.runtime.lastError.message));
-        return;
-      }
-      if (!dataUrl) {
+      } else if (!dataUrl) {
         reject(new Error("Empty screenshot returned."));
-        return;
+      } else {
+        resolve(dataUrl);
       }
-      resolve(dataUrl);
     });
+  });
+}
+
+async function getPageMetrics(tabId) {
+  const [{ result }] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: (maxHeight) => {
+      const doc = document.documentElement;
+      const body = document.body;
+      const scrollHeight = Math.max(
+        doc.scrollHeight,
+        body ? body.scrollHeight : 0,
+        window.innerHeight
+      );
+      return {
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        targetHeight: Math.min(scrollHeight, maxHeight),
+        dpr: window.devicePixelRatio || 1,
+        originalScrollY: window.scrollY
+      };
+    },
+    args: [MAX_CAPTURE_HEIGHT_CSS]
+  });
+  return result;
+}
+
+async function scrollToY(tabId, y) {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    func: (targetY) => {
+      window.scrollTo({ top: targetY, left: 0, behavior: "instant" });
+    },
+    args: [y]
+  });
+}
+
+async function captureFullPage(tabId, windowId) {
+  const metrics = await withTimeout(getPageMetrics(tabId), STEP_TIMEOUT_MS, "Reading page size");
+  const { viewportHeight, targetHeight, originalScrollY } = metrics;
+
+  const positions = [];
+  for (let y = 0; y < targetHeight; y += viewportHeight) {
+    positions.push(y);
+  }
+  if (positions.length === 0) positions.push(0);
+
+  const slices = [];
+  try {
+    for (let i = 0; i < positions.length; i++) {
+      const y = positions[i];
+      await withTimeout(scrollToY(tabId, y), STEP_TIMEOUT_MS, "Scrolling page");
+      await sleep(STEP_DELAY_MS);
+
+      const actualY = await withTimeout(
+        chrome.scripting.executeScript({
+          target: { tabId },
+          func: () => window.scrollY
+        }).then(([{ result }]) => result),
+        STEP_TIMEOUT_MS,
+        "Checking scroll position"
+      );
+
+      const dataUrl = await withTimeout(
+        captureVisibleTab(windowId),
+        STEP_TIMEOUT_MS,
+        "Capturing viewport slice"
+      );
+
+      const res = await fetch(dataUrl);
+      const blob = await res.blob();
+      const bitmap = await createImageBitmap(blob);
+
+      slices.push({
+        bitmap,
+        actualY,
+        isLast: i === positions.length - 1,
+        remainingCssHeight: Math.max(1, targetHeight - actualY)
+      });
+    }
+
+    const scale = slices[0].bitmap.width / metrics.viewportWidth;
+    const totalWidth = slices[0].bitmap.width;
+    const totalHeight = Math.round(targetHeight * scale);
+
+    const canvas = new OffscreenCanvas(totalWidth, totalHeight);
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+    for (const slice of slices) {
+      const destY = Math.round(slice.actualY * scale);
+      const maxSliceHeightPx = totalHeight - destY;
+      const drawHeightPx = slice.isLast
+        ? Math.min(slice.bitmap.height, maxSliceHeightPx)
+        : Math.min(slice.bitmap.height, maxSliceHeightPx);
+
+      // If scrolled near bottom, crop the top portion of the bitmap that was already captured
+      const overlapCss = Math.max(0, slice.actualY + viewportHeight - targetHeight);
+      const srcTopPx = slice.isLast && overlapCss > 0
+        ? Math.min(slice.bitmap.height - 1, Math.round(overlapCss * scale))
+        : 0;
+      const srcHeightPx = Math.max(1, Math.min(slice.bitmap.height - srcTopPx, drawHeightPx));
+
+      ctx.drawImage(
+        slice.bitmap,
+        0,
+        srcTopPx,
+        slice.bitmap.width,
+        srcHeightPx,
+        0,
+        destY,
+        totalWidth,
+        srcHeightPx
+      );
+      slice.bitmap.close();
+    }
+
+    const outBlob = await canvas.convertToBlob({ type: "image/png" });
+    return await blobToDataUrl(outBlob);
+  } finally {
+    for (const s of slices) {
+      try { s.bitmap.close(); } catch {}
+    }
+    try {
+      await scrollToY(tabId, originalScrollY);
+    } catch {}
+  }
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Failed converting stitched image to data URL."));
+    reader.readAsDataURL(blob);
   });
 }
 
@@ -58,10 +211,6 @@ function waitForTabComplete(tabId, timeoutMs = 20000) {
 
     chrome.tabs.onUpdated.addListener(onUpdated);
   });
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function dataUrlToRgba(dataUrl, targetWidth, targetHeight) {
@@ -111,20 +260,24 @@ async function startComparison(tab) {
     throw new Error("No active tab found.");
   }
 
+  latestScreenshots = { beforeDataUrl: null, afterDataUrl: null };
+
   await setState({
     status: "capturing_before",
     tabId: tab.id,
     windowId: tab.windowId,
     url: tab.url || "",
     error: null,
-    diffPercent: null
+    diffPercent: null,
+    hasScreenshots: false
   });
 
-  const beforeDataUrl = await captureTab(tab.windowId);
+  const beforeDataUrl = await captureFullPage(tab.id, tab.windowId);
+  latestScreenshots.beforeDataUrl = beforeDataUrl;
 
   await setState({
     status: "reloading",
-    beforeDataUrl
+    hasScreenshots: true
   });
 
   const completePromise = waitForTabComplete(tab.id);
@@ -133,14 +286,16 @@ async function startComparison(tab) {
   await sleep(SETTLE_DELAY_MS);
 
   await setState({ status: "capturing_after" });
-  const afterDataUrl = await captureTab(tab.windowId);
+  const afterDataUrl = await captureFullPage(tab.id, tab.windowId);
+  latestScreenshots.afterDataUrl = afterDataUrl;
 
-  await setState({ status: "comparing", afterDataUrl });
+  await setState({ status: "comparing" });
   const diffPercent = await computeDiffPercentage(beforeDataUrl, afterDataUrl);
 
   await setState({
     status: "done",
     diffPercent,
+    hasScreenshots: true,
     completedAt: new Date().toISOString()
   });
 }
@@ -161,5 +316,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .then((state) => sendResponse({ ok: true, state }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
+  }
+
+  if (message?.type === "GET_SCREENSHOTS") {
+    sendResponse({ ok: true, screenshots: latestScreenshots });
+    return false;
   }
 });
